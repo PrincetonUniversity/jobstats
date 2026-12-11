@@ -20,6 +20,22 @@ if not hasattr(c, "GPU_METRICS"):
 if not hasattr(c, "GPU_METRICS_EXPORTER"):
     c.GPU_METRICS_EXPORTER = "None"
 
+# AMD Omnistat (https://github.com/ROCm/omnistat), keyed like the NVML metrics and
+# converted to the same units (bytes, percent, mW), so stored data and output are
+# unchanged. The GPU index label is "card".
+OMNISTAT_METRICS = {
+    "duty_cycle":             "rocm_utilization_percentage{{cluster='{cluster}'}}",
+    "memory_total_bytes":     "rocm_vram_total_bytes{{cluster='{cluster}'}}",
+    "memory_used_bytes":      "rocm_vram_used_percentage{{cluster='{cluster}'}} / 100 * on(instance, card) "
+                              "group_left rocm_vram_total_bytes{{cluster='{cluster}'}}",
+    "temperature_celsius":    "rocm_temperature_celsius{{cluster='{cluster}'}}",
+    "power_usage_milliwatts": "rocm_average_socket_power_watts{{cluster='{cluster}'}} * 1000",
+    # memory controller (UMC) activity; stored as a 0-1 fraction like NVML's
+    "dram_bw_util_percent":   "rocm_vram_busy_percentage{{cluster='{cluster}'}} / 100",
+}
+
+AMD_METRICS = {"OMNISTAT": OMNISTAT_METRICS}
+
 
 __version__ = "1.1.0"
 
@@ -124,6 +140,7 @@ class Jobstats:
             self.get_job_stats()
         if len(self.sp_node) == 0 and self.json_or_base64:
             return
+        self.count_omnistat_gpus()
         self.parse_stats()
         if self.batch_script:
             cmd = ["sacct", "-j", f"{self.jobid}", "-B"]
@@ -131,6 +148,12 @@ class Jobstats:
 
     def nodes(self):
         return self.sp_node
+
+    def count_omnistat_gpus(self):
+        """Without GPU GRES (whole nodes allocated), count the GPUs Omnistat saw."""
+        if not self.gpus and c.GPU_METRICS_EXPORTER == "OMNISTAT":
+            self.gpus = sum(len(d["gpu_utilization"]) for d in self.sp_node.values()
+                            if isinstance(d.get("gpu_utilization"), dict))
 
     def jobid(self):
         return self.jobidraw
@@ -315,7 +338,8 @@ class Jobstats:
             j = d['data']['result']
             for i in j:
                 node = i['metric']['instance'].split(':')[0]
-                minor = i['metric'].get('minor_number', None)
+                m = i['metric']
+                minor = m.get('minor_number', m.get('card'))
                 if 'value' in i:
                     v = i['value'][1]
                 if 'values' in i:
@@ -384,6 +408,13 @@ class Jobstats:
            when a DetailedGpuMetric object is created."""
         if op not in ("avg_over_time", "max_over_time", "min_over_time", "stddev_over_time"):
             self.error(f"Operation {op} is not supported.")
+        if c.GPU_METRICS_EXPORTER in AMD_METRICS:
+            table = AMD_METRICS[c.GPU_METRICS_EXPORTER]
+            if metric not in table:
+                self.error(f"{metric} is not valid for exporter {c.GPU_METRICS_EXPORTER}.")
+            # Omnistat links jobs per node (rmsjob_info), so this assumes exclusive nodes
+            return (f"{op}((({table[metric]}) and on(instance) rmsjob_info"
+                    "{{cluster='{cluster}',jobid='{jobid}'}})[{diff}s:])")
         metrics = {}
         if c.GPU_METRICS_EXPORTER == "NVML":
             metrics["duty_cycle"]              = "nvidia_gpu_duty_cycle"
@@ -441,18 +472,38 @@ class Jobstats:
             self.get_data('cpus', "max_over_time(cgroup_cpus{{cluster='{cluster}',jobid='{jobid}',step='',task=''}}[{diff}s])", True)
 
         # and now GPUs
+        amd = c.GPU_METRICS_EXPORTER in AMD_METRICS
+        # Omnistat also without GPU GRES, see count_omnistat_gpus
+        if amd and (self.gpus or c.GPU_METRICS_EXPORTER == "OMNISTAT"):
+            basic = {"gpu_total_memory": ("memory_total_bytes", "max_over_time"),
+                     "gpu_used_memory":  ("memory_used_bytes", "max_over_time"),
+                     "gpu_utilization":  ("duty_cycle", "avg_over_time")}
+            for name, (metric, op) in basic.items():
+                if not args or name in args:
+                    self.get_data(name, self.gpu_metric_query_string(metric, op))
+            self.count_omnistat_gpus()
+            seen = sum(len(d.get("gpu_utilization", {})) for d in self.sp_node.values())
+            if c.GPU_METRICS_EXPORTER == "OMNISTAT" and seen > self.gpus:
+                # a shared node: Omnistat cannot tell which of its GPUs are this job's
+                sys.stderr.write(f"No GPU data: Omnistat reports {seen} GPUs on this job's nodes "
+                                 f"but the job was allocated {self.gpus}.\n")
+                for d in self.sp_node.values():
+                    for key in ("gpu_total_memory", "gpu_used_memory", "gpu_utilization"):
+                        d.pop(key, None)
+                return
         if self.gpus:
-            if not args or "gpu_total_memory" in args:
+            nvidia = not amd
+            if nvidia and (not args or "gpu_total_memory" in args):
                 if c.GPU_EXPORTER_JOBID:
                     self.get_data('gpu_total_memory', "max_over_time(nvidia_gpu_memory_total_bytes{{cluster='{cluster}',jobid='{jobid}'}}[{diff}s:])")
                 else:
                     self.get_data('gpu_total_memory', "max_over_time((nvidia_gpu_memory_total_bytes{{cluster='{cluster}'}} and nvidia_gpu_jobId == {jobid})[{diff}s:])")
-            if not args or "gpu_used_memory" in args:
+            if nvidia and (not args or "gpu_used_memory" in args):
                 if c.GPU_EXPORTER_JOBID:
                     self.get_data('gpu_used_memory', "max_over_time(nvidia_gpu_memory_used_bytes{{cluster='{cluster}',jobid='{jobid}'}}[{diff}s:])")
                 else:
                     self.get_data('gpu_used_memory', "max_over_time((nvidia_gpu_memory_used_bytes{{cluster='{cluster}'}} and nvidia_gpu_jobId == {jobid})[{diff}s:])")
-            if not args or "gpu_utilization" in args:
+            if nvidia and (not args or "gpu_utilization" in args):
                 if c.GPU_EXPORTER_JOBID:
                     self.get_data('gpu_utilization', "avg_over_time((nvidia_gpu_duty_cycle{{cluster='{cluster}',jobid='{jobid}'}} or (nvidia_gpu_graphics_util_percent{{cluster='{cluster}',jobid='{jobid}'}} * 100))[{diff}s:])")
                 else:
@@ -460,10 +511,14 @@ class Jobstats:
 
             # detailed GPU metrics
             if c.GPU_METRICS and c.GPU_METRICS_EXPORTER == "None":
-                self.error('Must set exporter to "NVML" or "DCGM" when GPU_METRICS is not empty.')
+                self.error('Must set exporter to "NVML", "DCGM" or "OMNISTAT" when GPU_METRICS is not empty.')
             if not args or c.GPU_METRICS:
                 for _, settings in c.GPU_METRICS.items():
                     metric = settings["metric"]
+                    # the shipped GPU_METRICS lists NVIDIA-only metrics (SM, FP, ...)
+                    if amd and metric not in AMD_METRICS[c.GPU_METRICS_EXPORTER]:
+                        self.debug_print(f"Skipping {metric}: not provided by {c.GPU_METRICS_EXPORTER}")
+                        continue
                     operation = settings["operation"]
                     write_to_db = settings["write_to_db"]
                     name_ss = Jobstats.internal_detailed_metric_name(metric, operation)
