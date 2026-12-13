@@ -413,8 +413,9 @@ class Jobstats:
             if metric not in table:
                 self.error(f"{metric} is not valid for exporter {c.GPU_METRICS_EXPORTER}.")
             # Omnistat links jobs per node (rmsjob_info), so this assumes exclusive nodes
+            # an explicit step: without one VictoriaMetrics uses 5m, one point for a short job
             return (f"{op}((({table[metric]}) and on(instance) rmsjob_info"
-                    "{{cluster='{cluster}',jobid='{jobid}'}})[{diff}s:])")
+                    "{{cluster='{cluster}',jobid='{jobid}'}})[{diff}s:" + str(max(1, SAMPLING_PERIOD // 2)) + "s])")
         metrics = {}
         if c.GPU_METRICS_EXPORTER == "NVML":
             metrics["duty_cycle"]              = "nvidia_gpu_duty_cycle"

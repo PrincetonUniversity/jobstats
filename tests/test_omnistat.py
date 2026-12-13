@@ -98,7 +98,7 @@ def test_omnistat_queries_are_joined_to_the_job_per_node(omnistat_job):
     _, queries = omnistat_job
     gpu = gpu_queries(queries)
     assert len(gpu) == 6  # 3 basic + 3 detailed
-    job = f"and on(instance) rmsjob_info{{cluster='{CLUSTER}',jobid='{JOBID}'}})[3600s:]"
+    job = f"and on(instance) rmsjob_info{{cluster='{CLUSTER}',jobid='{JOBID}'}})[3600s:15s]"
     for q in gpu:
         assert job in q, q
         assert "nvidia" not in q
