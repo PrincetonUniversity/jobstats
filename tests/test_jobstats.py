@@ -4,6 +4,7 @@ import gzip
 import json
 import pytest
 from jobstats import Jobstats
+from output_formatters import ClassicOutput
 
 DEVNULL = open(os.devnull, 'w')
 SLURM_VERSION = "25.11.5"
@@ -239,6 +240,12 @@ def test_cpu_total_time_missing(mocker, cpu_total_time_missing):
 
 def test_cpu_used_memory_missing(mocker, cpu_used_memory_missing):
     assert cpu_used_memory_missing.cpu_mem_error_code == 1
+
+
+def test_report_with_cpu_used_memory_missing(cpu_used_memory_missing):
+    report = ClassicOutput(cpu_used_memory_missing).output(no_color=True)
+    assert "An error was encountered (1)" in report
+    assert "The CPU memory usage could not be determined" in report
 
 
 def test_cpu_mem_over_100_percent(mocker, cpu_mem_over_100_percent):

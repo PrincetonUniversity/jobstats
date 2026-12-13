@@ -553,19 +553,22 @@ class ClassicOutput(BaseFormatter):
             report += f"{gutter}    An error was encountered ({self.js.cpu_util_error_code})\n"
         # CPU memory usage
         report += f"\n{gutter}CPU memory usage per node - used/allocated\n"
-        for node, used, alloc, cores in self.js.cpu_mem__node_used_alloc_cores:
-            hb_alloc = self.human_bytes(alloc).replace(".0GB", "GB")
-            report += f"{gutter}    {node}: {self.human_bytes(used)}/{hb_alloc} "
-            if self.js.ncpus == "1":
-                report += "\n"
-            else:
-                hb_alloc = self.human_bytes(alloc / cores).replace(".0GB", "GB")
-                report += f"({self.human_bytes(used/cores)}/{hb_alloc} per core of {cores})\n"
-        total_used, total, total_cores = self.js.cpu_mem_total__used_alloc_cores
-        if self.js.nnodes != "1":
-            report += f"{gutter}Total used/allocated: {self.human_bytes(total_used)}/{self.human_bytes(total)} "
-            hb_total = self.human_bytes(total / total_cores).replace(".0GB", "GB")
-            report += f"({self.human_bytes(total_used/total_cores)}/{hb_total} per core of {total_cores})\n"
+        if self.js.cpu_mem_error_code == 0:
+            for node, used, alloc, cores in self.js.cpu_mem__node_used_alloc_cores:
+                hb_alloc = self.human_bytes(alloc).replace(".0GB", "GB")
+                report += f"{gutter}    {node}: {self.human_bytes(used)}/{hb_alloc} "
+                if self.js.ncpus == "1":
+                    report += "\n"
+                else:
+                    hb_alloc = self.human_bytes(alloc / cores).replace(".0GB", "GB")
+                    report += f"({self.human_bytes(used/cores)}/{hb_alloc} per core of {cores})\n"
+            total_used, total, total_cores = self.js.cpu_mem_total__used_alloc_cores
+            if self.js.nnodes != "1":
+                report += f"{gutter}Total used/allocated: {self.human_bytes(total_used)}/{self.human_bytes(total)} "
+                hb_total = self.human_bytes(total / total_cores).replace(".0GB", "GB")
+                report += f"({self.human_bytes(total_used/total_cores)}/{hb_total} per core of {total_cores})\n"
+        else:
+            report += f"{gutter}    An error was encountered ({self.js.cpu_mem_error_code})\n"
         # GPUs
         if self.js.gpus:
             # GPU utilization
