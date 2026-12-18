@@ -45,10 +45,29 @@ Jobstats can be configured to collect detailed GPU metrics using NVML. This appl
 In `config.py`, set the exporter:
 
 ```python
-GPU_METRICS_EXPORTER = "NVML"  # choices are "None" or "NVML" (or "DCGM")
+GPU_METRICS_EXPORTER = "NVML"  # choices are "None" or "NVML" (or "DCGM", or "OMNISTAT" for AMD GPUs)
 ```
 
 For `"NVML"` use version 0.2.3+ of the [Jobstats (NVIDIA) Prometheus exporter](https://github.com/plazonic/nvidia_gpu_prometheus_exporter/). Note that the "DCGM" choice is not fully supported. Sites are encouraged to use "NVML". Contributions are welcome for the DCGM approach (please open a GitHub issue to discuss this).
+
+### AMD GPUs with Omnistat
+
+For AMD Instinct GPUs monitored by [Omnistat](https://github.com/ROCm/omnistat) in system mode with its Slurm integration (`enable_rms = True`), set `GPU_METRICS_EXPORTER = "OMNISTAT"`. Jobstats then takes all GPU data from Omnistat, including the GPU utilization and memory shown for every GPU job. Values are converted to the units Jobstats stores for NVIDIA GPUs, so the output looks the same.
+
+Omnistat links jobs to nodes, not to individual GPUs (its `rmsjob_info` metric), so this choice assumes that nodes are allocated exclusively to one job. If Omnistat reports more GPUs on the job's nodes than Slurm allocated to the job, no GPU data is recorded. The GPU numbers shown are Omnistat's `card` label.
+
+The metrics available for `GPU_METRICS` with `"OMNISTAT"` are:
+
+| `metric` | Omnistat source | Notes |
+|---|---|---|
+| `duty_cycle` | `rocm_utilization_percentage` | GPU utilization, 0-100% |
+| `memory_used_bytes` | `rocm_vram_used_percentage` × `rocm_vram_total_bytes` | Omnistat reports used memory as a percentage |
+| `memory_total_bytes` | `rocm_vram_total_bytes` | |
+| `power_usage_milliwatts` | `rocm_average_socket_power_watts` × 1000 | Displayed in W |
+| `temperature_celsius` | `rocm_temperature_celsius` | Edge sensor on MI200, hotspot on MI300 |
+| `dram_bw_util_percent` | `rocm_vram_busy_percentage` ÷ 100 | Memory controller (UMC) activity: the share of time the memory controller is busy, not the fraction of peak bandwidth |
+
+With `OMNISTAT`, entries in `GPU_METRICS` whose `metric` is not in the table above (such as the NVIDIA-only `sm_util_percent` in the default `config.py`) are skipped, so the list does not need to be edited. Run `jobstats` with `-d` to see which ones.
 
 Set the URL to the documentation for the detailed GPU metrics:
 
