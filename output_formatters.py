@@ -383,7 +383,7 @@ class ClassicOutput(BaseFormatter):
                 # set utilization to 100 to avoid triggering low utilization notes
                 self.js.metric_utilization = 100
                 metric_util = f"{spaces}{gm.name} utilization  {self.txt_bold}[{self.txt_normal}" \
-                              "     {gm.name} utilization is unknown for MIG jobs      " \
+                              f"     {gm.name} utilization is unknown for MIG jobs      " \
                               f"{self.txt_normal}{self.txt_bold}]{self.txt_normal}\n"
             else:
                 overall, overall_gpu_count = gm.total__value_gpus
