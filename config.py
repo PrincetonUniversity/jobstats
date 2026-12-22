@@ -56,7 +56,7 @@ MIN_RUNTIME_SECONDS   = 10 * SAMPLING_PERIOD  # seconds
 ################################################################################
 ##                 D E T A I L E D    G P U    M E T R I C S                  ##
 ################################################################################
-GPU_METRICS_EXPORTER = "NVML"  # choices are "None" or "NVML" (or "DCGM")
+GPU_METRICS_EXPORTER = "NVML"  # choices are "None" or "NVML" (or "DCGM", or "OMNISTAT" for AMD GPUs)
 GPU_METRICS_DOCS_URL = "https://princetonuniversity.github.io/jobstats/setup/detailed_gpu_metrics/"
 GPU_METRICS = {}
 GPU_METRICS["SM"] = {"metric": "sm_util_percent",
